@@ -19,8 +19,8 @@ const STEPS = [
     body: 'Collected so far + collection rate × (unpaid signed + weighted pipeline + expected new deals). Every input is shown, and each assumption can be edited in Data &amp; settings.' },
   { tab: 'diagnose', target: '[data-tour="bottlenecks"]', title: 'Diagnose: where each campaign leaks',
     body: 'Each campaign is compared stage by stage with its plan. The coloured bar is actual, the tick is plan, and the weakest stage is named as the bottleneck. Small samples are labelled “too few to judge”.' },
-  { tab: 'diagnose', target: '[data-tour="drivers"]', title: 'What changed, and why',
-    body: 'Pick any two dates to see what moved by campaign, every deal stage change and every payment in between, plus segment performance by industry just above.' },
+  { tab: 'diagnose', target: '[data-tour="diag-tools"]', title: 'Choose what to diagnose, then drill in',
+    body: 'Use <b>View</b> to switch between bottlenecks, a campaign deep-dive, portfolio conversion, industry segments, what changed between two dates, stalled deals and data quality. Click any campaign or stage row to open the records behind it: one row per brand, filterable, sortable and exportable.' },
   { tab: 'decide', target: '[data-tour="calls"]', title: 'Decide: scale, change or stop',
     body: 'Each campaign gets a call from thresholds set before launch, with a minimum sample. A breached guardrail downgrades the call. One click turns a call into a task with an owner and a due date.' },
   { tab: 'decide', target: '[data-tour="efficiency"]', title: 'Allocate the budget',
@@ -65,14 +65,15 @@ function show(i) {
   if (st.copilot) state.api.openCopilot();
   const last = i === STEPS.length - 1;
   state.card.innerHTML = `<div class="tour-top"><span class="tour-step">${i + 1} of ${STEPS.length}</span><button class="tour-x" data-t="skip" aria-label="Close tour">×</button></div>
-    <h3>${st.title}</h3><p>${st.body}</p>
+    <h3>${st.title}</h3><div class="tour-body"><p>${st.body}</p></div>
     <div class="tour-prog">${STEPS.map((_, k) => `<i class="${k < i ? 'done' : k === i ? 'on' : ''}"></i>`).join('')}</div>
-    <div class="tour-ft"><button class="tour-skip" data-t="skip">${last ? '' : 'Skip tour'}</button><span>${i ? '<button class="btn sm" data-t="back">Back</button>' : ''}<button class="btn sm primary" data-t="next">${last ? 'Finish' : i === 0 ? 'Start the tour' : 'Next'}</button></span></div>`;
+    <div class="tour-ft"><button class="tour-skip" data-t="skip">Skip tour</button><span><button class="btn sm" data-t="back" ${i ? '' : 'disabled'}>Back</button><button class="btn sm primary" data-t="next">${last ? 'Finish' : 'Next'}</button></span></div>`;
   const els = targets(st);
   if (els.length && els[0].closest('main')) {
     const r = els[0].getBoundingClientRect(), main = document.querySelector('main');
     const mr = main.getBoundingClientRect();
-    if (r.top < mr.top + 20 || r.bottom > mr.bottom - 20) els[0].scrollIntoView({ block: r.height > mr.height * 0.6 ? 'start' : 'center', behavior: 'smooth' });
+    const limit = (state.card.getBoundingClientRect().top || window.innerHeight - 240) - 20;
+    if (r.top < mr.top + 12 || r.bottom > limit) main.scrollBy({ top: r.top - mr.top - 16, behavior: 'smooth' });
   }
   place(); setTimeout(place, 380); setTimeout(place, 700);
   state.card.querySelector('[data-t="next"]')?.focus({ preventScroll: true });
@@ -83,39 +84,20 @@ function targets(st) {
   return sel.map(s => document.querySelector(s)).filter(el => el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
 }
 
+// The card is docked in one fixed place (bottom centre; a bottom sheet on phones) with a fixed height,
+// so Skip, Back and Next never move. The spotlight moves and is kept above the card.
 function place() {
   if (!state) return;
-  const st = STEPS[state.i], els = targets(st), vw = window.innerWidth, vh = window.innerHeight;
-  const mobile = state.api.isMobile();
-  state.ov.classList.toggle('mobile', mobile);
-  if (!els.length) {
-    state.ov.classList.add('center'); state.spot.style.opacity = '0';
-    Object.assign(state.card.style, { left: '', top: '' });
-    return;
-  }
+  const st = STEPS[state.i], els = targets(st), vw = window.innerWidth;
+  state.ov.classList.toggle('mobile', state.api.isMobile());
+  const cardTop = state.card.getBoundingClientRect().top || window.innerHeight - 240;
+  if (!els.length) { state.ov.classList.add('center'); state.spot.style.opacity = '0'; return; }
   state.ov.classList.remove('center');
-  const rects = els.map(e => e.getBoundingClientRect());
-  const pad = 8;
-  let x1 = Math.min(...rects.map(r => r.left)) - pad, y1 = Math.min(...rects.map(r => r.top)) - pad;
-  let x2 = Math.max(...rects.map(r => r.right)) + pad, y2 = Math.max(...rects.map(r => r.bottom)) + pad;
-  x1 = Math.max(4, x1); y1 = Math.max(4, y1); x2 = Math.min(vw - 4, x2); y2 = Math.min(vh - 4, y2);
+  const rects = els.map(e => e.getBoundingClientRect()), pad = 8;
+  const x1 = Math.max(4, Math.min(...rects.map(r => r.left)) - pad), y1 = Math.max(4, Math.min(...rects.map(r => r.top)) - pad);
+  const x2 = Math.min(vw - 4, Math.max(...rects.map(r => r.right)) + pad);
+  const y2 = Math.max(y1 + 24, Math.min(cardTop - 14, Math.max(...rects.map(r => r.bottom)) + pad));
   Object.assign(state.spot.style, { opacity: '1', left: `${x1}px`, top: `${y1}px`, width: `${x2 - x1}px`, height: `${y2 - y1}px` });
-  if (mobile) { Object.assign(state.card.style, { left: '', top: '' }); state.card.dataset.side = 'sheet'; return; }
-  const cw = state.card.offsetWidth || 360, ch = state.card.offsetHeight || 220, gap = 14;
-  let side, left, top;
-  if (vw - x2 >= cw + gap + 8) { side = 'right'; left = x2 + gap; top = y1; }
-  else if (x1 >= cw + gap + 8) { side = 'left'; left = x1 - gap - cw; top = y1; }
-  else if (vh - y2 >= ch + gap + 8) { side = 'bottom'; top = y2 + gap; left = x1; }
-  else if (y1 >= ch + gap + 8) { side = 'top'; top = y1 - gap - ch; left = x1; }
-  else {
-    // Target fills the screen: shrink the spotlight to its visible top part and dock the card below or at the bottom.
-    const vis = Math.min(y2, vh * 0.55);
-    if (vh - vis >= ch + gap + 8) { y2 = vis; Object.assign(state.spot.style, { height: `${y2 - y1}px` }); side = 'bottom'; top = y2 + gap; left = x1; }
-    else { side = 'inside'; top = vh - ch - 16; left = vw - cw - 16; }
-  }
-  left = Math.max(12, Math.min(vw - cw - 12, left)); top = Math.max(12, Math.min(vh - ch - 12, top));
-  state.card.dataset.side = side;
-  Object.assign(state.card.style, { left: `${left}px`, top: `${top}px` });
 }
 
 function endTour(done) {
