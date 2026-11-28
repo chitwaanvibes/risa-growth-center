@@ -96,5 +96,33 @@ await t('falls back to the next model on quota errors', async () => {
   assert.equal(out.reply, 'ok'); assert.equal(out.model, 'm2');
 });
 
+await t('built-in analyst answers when every model is over quota', async () => {
+  const fake = async () => ({ ok: false, status: 429, text: async () => '{"error":{"message":"Quota exceeded for requests per day"}}' });
+  const out = await runCopilot({ W, asOf: '2025-04-11', messages: [{ role: 'user', text: 'Which campaign should we stop?' }], key: 'k2', models: ['q1', 'q2'], fetchImpl: fake });
+  assert.equal(out.fallback, true); assert.ok(out.reply && /Rule verdicts/.test(out.reply)); assert.ok(out.notice);
+});
+await t('rotates API keys before giving up', async () => {
+  const keysSeen = [];
+  const fake = async (url, o) => { const k = o.headers['x-goog-api-key']; keysSeen.push(k); if (k === 'A') return { ok: false, status: 429, text: async () => '{"error":{"message":"quota"}}' }; return { ok: true, status: 200, text: async () => JSON.stringify({ candidates: [{ content: { parts: [{ text: 'from B' }] } }] }) }; };
+  process.env.GEMINI_API_KEYS = 'A,B';
+  const out = await runCopilot({ W, asOf: '2025-04-11', messages: [{ role: 'user', text: 'hi' }], models: ['r1'], fetchImpl: fake });
+  delete process.env.GEMINI_API_KEYS;
+  assert.equal(out.reply, 'from B'); assert.deepEqual(keysSeen.slice(0, 2), ['A', 'B']);
+});
+await t('copilot can draft new brands, deals, interactions and generic updates that pass validation', async () => {
+  const { makeToolRunner } = await import('../lib/tools.js');
+  const { validateOps } = await import('../public/lib/ops.js');
+  const { WORKSPACES, loadWorkspace } = await import('../public/lib/workspaces.js');
+  const P = loadWorkspace('plan', []); const r = makeToolRunner(P, '2027-02-14');
+  for (const a of [
+    { action_type: 'add_deal', reason: 't', brand_name: 'Test Kombucha', campaign_id: 'P04', value_inr: 75000, stage: 'proposal_sent' },
+    { action_type: 'log_interaction', reason: 't', brand_id: P.tables.brands[0].brand_id, campaign_id: 'P02', event_type: 'meeting_held', outcome: 'attended' },
+    { action_type: 'update_record', reason: 't', table: 'brands', target_id: P.tables.brands[0].brand_id, fields_json: '{"industry":"Fintech"}' },
+  ]) assert.equal(r.run('propose_action', a).status, 'awaiting_user_confirmation');
+  assert.equal(r.run('propose_action', { action_type: 'update_record', reason: 't', table: 'brands', target_id: 'X', fields_json: '{}' }).status, 'invalid');
+  let ov = [];
+  for (const p of r.pending) { const v = validateOps(WORKSPACES.plan.seed, ov, p.ops); assert.ok(v.ok, v.errors.join(';')); ov = [...ov, ...v.ops]; }
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
