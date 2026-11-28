@@ -114,22 +114,24 @@ The meeting → signed conversion uses **mature meetings only**: those held at l
 | Brief requirement | Where |
 |---|---|
 | Measure: funnel, campaign KPIs, targets vs actuals, conversion, budgets, projection | **Overview**: tiles, sponsor funnel (brands) and cash funnel (₹ in play → expected → signed → invoiced → collected, overdue flagged), weekly pace vs plan, projection build-up, campaign table; sidebar campaign pulse (projection vs target, days left, overdue and stalled counts) |
-| Diagnose: winners, underperformers, bottlenecks, drivers | **Diagnose**: per-campaign stage vs plan (or portfolio) with bottleneck, portfolio conversion, performance by industry (brands, win rate, average deal, signed and weighted ₹), "what changed" between any two dates, stalled deals, data-quality notes |
+| Diagnose: winners, underperformers, bottlenecks, drivers | **Diagnose**: a view selector and campaign filter at the top; click any campaign or stage to drill into its raw records (brands, interactions, deals, payments; searchable, sortable, CSV export). Views: per-campaign stage vs plan (or portfolio) with bottleneck, portfolio conversion, performance by industry (brands, win rate, average deal, signed and weighted ₹), "what changed" between any two dates, stalled deals, data-quality notes |
 | Support decisions | **Decide**: scale/change/stop calls, editable rules, budget efficiency (spend vs budget, return per ₹ spent, cost per signed deal; enablers excluded from return), budget what-if (marginal model: extra brands at plan cost per brand, valued at a blend of observed and plan value per brand, discounted to 75% and capped by the receiving campaign's brand headroom), ranked bets |
 | Manage execution | **Execute**: owner workload (open, overdue, due in 7 days, open and stalled deals, weighted pipeline per owner), tasks (owner, due date, status, priority), deals (stage changes as new dated versions), invoices and payments, campaigns and budgets, spend ledger. **Data**: edit any table, CSV import/export, assumptions, activity log, reset |
 | AI copilot | Right panel on every page |
-| Onboarding | **Guided tour** (14 steps, spotlight on each module, keyboard and mobile friendly). Opens on first visit; replay from **Tour** in the header or the sidebar. Day and night themes via the header switch (remembered per browser). |
+| Onboarding and account | **Guided tour** (14 steps, controls fixed in one place, spotlight on each module, keyboard and mobile friendly). Opens on first visit; replay from **Tour** in the header or the sidebar. Day and night themes via the header switch (remembered per browser). Account menu on the name in the sidebar: theme, tour, architecture doc, source, sign out. Workspaces run 2025 (provided data) → 2026 (simulated status-quo replay) → 2027 (simulated plan). |
 
 **Forecast.** Projected collected = collected + collection rate × (unpaid signed + weighted open pipeline + expected new deals). Weighted pipeline is value × stage probability (prospecting 8%, contacted 15%, proposal 40%, negotiating 65%), halved if stalled. Expected new deals = (brands touched recently without a deal + run-rate brands until sourcing closes) × value per brand. Value per brand blends observed mature-brand value with plan value, with plan weighted as 10 brands (credibility shrinkage).
 
 **AI Growth Analyst & Copilot**
 - Gemini with function calling. Every number comes from 12 tools that run the same analytics engine as the dashboard on the latest saved data: overview, campaigns, diagnose, explain_change, list_deals, evaluate_rules, flexible query_table (filter/group/aggregate any table), exact calculate, list_tasks, simulate_budget_shift, get_data_catalog, propose_action.
-- Changes are **drafted** with `propose_action` (task, task update, budget/status, deal stage, payment, rule thresholds) and saved only when the user clicks **Confirm**. Task drafts can be edited first.
+- **Creates and updates records from chat.** `propose_action` drafts new brands (with contacts), deals, interactions (outreach, replies, meetings), invoices, payments received, spend, tasks, deal stages, budgets, rule thresholds, or any field of any table. Nothing is saved until the user clicks **Confirm**, and every draft can be edited first. The panel tells users this up front.
 - Honest uncertainty: the system prompt requires the copilot to label points as evidence, simulated or assumption, quote sample sizes, check the data catalog's known gaps before declaring something unanswerable, and avoid causal claims.
 - Each answer shows the tools and arguments used ("Data used"). Follow-ups keep conversation context. Confirmed actions are fed back so the model knows what changed.
-- Thought signatures and function-call IDs are passed back exactly, as Gemini 3 requires. If a model hits a quota, errors or is slow it falls back to the next one (`GEMINI_MODELS`). Thinking is set to low (`GEMINI_THINKING`) and each turn has a time budget, so an answer comes back well inside the function limit.
+- Thought signatures and function-call IDs are passed back exactly, as Gemini 3 requires. If a model hits a quota, errors or is slow it falls back to the next model (`GEMINI_MODELS`) and the next API key (`GEMINI_API_KEYS`). Repeat questions on unchanged data are served from a 15-minute cache. If Gemini is busy or out of its daily quota, a **built-in analyst** answers the common questions from the same tools and says so on the answer. Thinking is set to low (`GEMINI_THINKING`) and each turn has a time budget, so an answer comes back well inside the function limit.
 
 **Persistence.** Seed data is read-only in code. Every edit is a full row in Supabase `app_records(ws, tbl, id, data, deleted)` layered on top, so "reset" restores the original. Writes are validated on the server (types, enums, referential integrity, stage/value rules). The browser never sees database keys.
+
+Full architecture (front end, back end, data model, copilot, failover): [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## 8. Setup
 
@@ -137,13 +139,13 @@ Needs Node 20+.
 
 ```bash
 npm run dev          # http://localhost:3000, saves to .data/store.json if Supabase is not set
-npm test             # 24 checks: audited figures, no-leak snapshots, validation, tools, Gemini loop
+npm test             # 27 checks: audited figures, no-leak snapshots, validation, tools, Gemini loop
 ```
 
 **Deploy (free tiers)**
 1. **Supabase**: create a project, then SQL Editor → paste `supabase/setup.sql` → Run. In Project Settings → API Keys, copy the project URL and a **secret** key (`sb_secret_…`).
 2. **Google AI Studio**: create an API key.
-3. **Vercel** (from the VS Code terminal in this folder): `npx vercel` (log in, accept defaults), then add environment variables in the Vercel dashboard → Project → Settings → Environment Variables: `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `GEMINI_API_KEY` (optional: `GEMINI_MODELS`, `APP_PASSCODE`). Then run `npx vercel --prod`.
+3. **Vercel** (from the VS Code terminal in this folder): `npx vercel` (log in, accept defaults), then add environment variables in the Vercel dashboard → Project → Settings → Environment Variables: `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `GEMINI_API_KEY` (optional: `GEMINI_API_KEYS` for extra keys from other Google projects, `GEMINI_MODELS`, `APP_PASSCODE`). Then run `npx vercel --prod`.
 4. Open the URL. The header pill should read "Saved to Supabase".
 
 To rebuild the 2025 seed from the workbook: `python3 scripts/build_history.py Sponsor_Dataset.xlsx > public/lib/data/history-source.js`. The simulated plan is generated with `npm run seed`.
@@ -157,7 +159,7 @@ VS Code; Node.js (no frameworks, no npm dependencies); Supabase (Postgres via RE
 - **Sourced (provided data):** every 2025 figure in section 3 and the 2025 columns of section 4.
 - **Sourced (web):** city facts and package benchmarks linked above.
 - **Assumptions:** 2027 volumes, conversion rates, deal sizes, collection rates, stage probabilities, budgets, thresholds and weekly plan. All are editable in **Data & settings** or **Execute → Campaigns**.
-- **Simulated:** all records in the 2027 plan workspace (labelled in the app).
+- **Simulated:** all records in the 2027 plan workspace, and the 2026 status-quo replay (the 2025 playbook repeated with dates +364 days and a simulated invoice ledger collecting about 70% of signed cash). Both are labelled in the app.
 - **App-added to the 2025 workspace:** assumptions and retrospective rules (labelled).
 
 ## 11. Known limitations
