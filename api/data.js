@@ -13,7 +13,7 @@ export default async function handler(req, res) {
       const ws = url.searchParams.get('ws') || 'plan';
       if (!WS_IDS.includes(ws)) return send(res, 400, { error: 'Unknown workspace' });
       const [overrides, log] = await Promise.all([getOverrides(ws), getLog(ws)]);
-      return send(res, 200, { ws, overrides, log, store: storeMode(), persistent: isPersistent(), passcode: !!process.env.APP_PASSCODE, ai: !!process.env.GEMINI_API_KEY });
+      return send(res, 200, { ws, overrides, log, store: storeMode(), persistent: isPersistent(), passcode: !!process.env.APP_PASSCODE, ai: !!(process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEYS) });
     }
     if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
     if (!checkPasscode(req)) return send(res, 401, { error: 'Passcode required to make changes' });
@@ -29,9 +29,8 @@ export default async function handler(req, res) {
     const overrides = await getOverrides(ws);
     const v = validateOps(WORKSPACES[ws].seed, overrides, body.ops);
     if (!v.ok) return send(res, 422, { error: 'Validation failed', details: v.errors.slice(0, 20) });
-    await putOverrides(ws, v.ops);
-    await addLog(ws, body.actor || 'user', body.summary || `${v.ops.length} change(s) saved`);
-    return send(res, 200, { ok: true, saved: v.ops.length, overrides: await getOverrides(ws), log: await getLog(ws) });
+    await Promise.all([putOverrides(ws, v.ops), addLog(ws, body.actor || 'user', body.summary || `${v.ops.length} change(s) saved`)]);
+    return send(res, 200, { ok: true, saved: v.ops.length, ops: v.ops });
   } catch (e) {
     return send(res, 500, { error: e.message || String(e) });
   }
